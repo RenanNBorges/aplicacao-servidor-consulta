@@ -2,7 +2,6 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 CREATE TABLE IF NOT EXISTS cargos (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nome TEXT,
     cpf TEXT,
     codigo_carreira TEXT,
@@ -14,7 +13,6 @@ CREATE TABLE IF NOT EXISTS cargos (
 );
 
 CREATE TABLE IF NOT EXISTS aposentados (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nome TEXT,
     cpf TEXT,
     matricula_servidor TEXT,
@@ -37,11 +35,11 @@ CREATE TABLE IF NOT EXISTS aposentados (
 
 
 CREATE OR REPLACE VIEW servidores_busca AS
-SELECT id, nome, cpf, descricao_cargo_emprego AS cargo, uf_upag AS uf,
+SELECT nome, cpf, descricao_cargo_emprego AS cargo, uf_upag AS uf,
 orgao_atuacao AS orgao, valor_remuneracao AS remuneracao, 'cargos'::TEXT AS fonte
 FROM cargos 
 UNION ALL
-SELECT id, nome, cpf, cargo, NULL::TEXT AS uf, nome_orgao AS orgao,
+SELECT nome, cpf, cargo, NULL::TEXT AS uf, nome_orgao AS orgao,
 valor_rendimento_liquido AS remuneracao, 'aposentados'::TEXT AS fonte
 FROM aposentados;
 
@@ -52,17 +50,17 @@ CREATE INDEX IF NOT EXISTS idx_cargos_nome_trgm
 CREATE INDEX IF NOT EXISTS idx_aposentados_nome_trgm
     ON aposentados USING GIN (nome gin_trgm_ops);
 
-CREATE INDEX IF NOT EXISTS idx_cargos_cargo
-    ON cargos (descricao_cargo_emprego);
+CREATE INDEX IF NOT EXISTS idx_cargos_cargo_trgm
+    ON cargos USING GIN (descricao_cargo_emprego gin_trgm_ops);
 
-CREATE INDEX IF NOT EXISTS idx_aposentados_cargo
-    ON aposentados (cargo);
+CREATE INDEX IF NOT EXISTS idx_aposentados_cargo_trgm
+    ON aposentados USING GIN (cargo gin_trgm_ops);
 
-CREATE INDEX IF NOT EXISTS idx_cargos_orgao
-    ON cargos (orgao_atuacao);
+CREATE INDEX IF NOT EXISTS idx_cargos_orgao_trgm
+    ON cargos USING GIN (orgao_atuacao gin_trgm_ops);
 
-CREATE INDEX IF NOT EXISTS idx_aposentados_orgao
-    ON aposentados (nome_orgao);
+CREATE INDEX IF NOT EXISTS idx_aposentados_orgao_trgm
+    ON aposentados USING GIN (nome_orgao gin_trgm_ops);
 
-CREATE INDEX IF NOT EXISTS idx_cargos_uf
-    ON cargos (uf_upag);
+CREATE INDEX IF NOT EXISTS idx_cargos_uf_trgm
+    ON cargos USING GIN (uf_upag gin_trgm_ops);

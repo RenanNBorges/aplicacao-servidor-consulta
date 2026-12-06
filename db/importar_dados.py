@@ -1,8 +1,12 @@
+import csv
 import os
-import pandas as pd
+import sys
+import zipfile
 import psycopg
 from dotenv import load_dotenv
 from pathlib import Path
+
+csv.field_size_limit(min(sys.maxsize, 2**31 - 1))
 
 load_dotenv("../.env")
 
@@ -23,6 +27,12 @@ colunas = {
                     "data_ingresso_servico_publico","valor_rendimento_liquido",
     ],
 }
+
+path_zip = dir_dados / "dados.zip"
+if not all(arquivo.is_file() for arquivo in arquivos.values()) and path_zip.is_file():
+    print(f"Extraindo {path_zip}...")
+    with zipfile.ZipFile(path_zip, "r") as zf:
+        zf.extractall(dir_dados)
 
 for arquivo in arquivos.values():
     if not arquivo.is_file():
@@ -58,25 +68,27 @@ with psycopg.connect(**config) as conexao:
         )
 
         if any(cursor.fetchone()):
-            raise RuntimeError("As tabelas já possuem registros, importação interrompida para evitar duplicações.")
+            print("As tabelas já possuem registros, importação ignorada.")
+            sys.exit(0)
 
         for tabela, arquivo in arquivos.items():
-            df = pd.read_csv(arquivo, dtype="string")
             colunas_tabela = colunas[tabela]
-
-            ausentes = set(colunas_tabela) - set(df.columns)
-            if ausentes:
-                raise ValueError(f"Colunas ausentes em {arquivo.name}: {sorted(ausentes)}")
-
-            df = df[colunas_tabela]
-            df = df.astype(object).where(pd.notna(df), None)
-
             colunas_sql = ", ".join(f'"{coluna}"' for coluna in colunas_tabela)
+            total_importado = 0
 
-            with cursor.copy(f"COPY {tabela} ({colunas_sql}) FROM STDIN") as copia:
-                for linha in df.itertuples(index=False, name=None):
-                    copia.write_row(linha)
+            with open(arquivo, mode="r", encoding="utf-8", newline="") as f:
+                leitor = csv.DictReader(f)
+                ausentes = set(colunas_tabela) - set(leitor.fieldnames or [])
+                if ausentes:
+                    raise ValueError(f"Colunas ausentes em {arquivo.name}: {sorted(ausentes)}")
 
-            print(f"{tabela}: {len(df)} registros importados.")
+                with cursor.copy(f"COPY {tabela} ({colunas_sql}) FROM STDIN") as copia:
+                    for linha in leitor:
+                        copia.write_row(
+                            tuple(None if linha[col] == "" else linha[col] for col in colunas_tabela)
+                        )
+                        total_importado += 1
+
+            print(f"{tabela}: {total_importado} registros importados.")
 
 print("Importação concluída")

@@ -29,20 +29,20 @@ def search():
     parametros = []
 
     if nome:
-        combinacoes.append("nome = %s")
-        parametros.append(nome)
+        combinacoes.append("nome ILIKE %s")
+        parametros.append(nome if "%" in nome else f"%{nome}%")
     if cargo:
-        combinacoes.append("cargo = %s")
-        parametros.append(cargo)
+        combinacoes.append("cargo ILIKE %s")
+        parametros.append(cargo if "%" in cargo else f"%{cargo}%")
     if uf:
-        combinacoes.append("uf = %s")
-        parametros.append(uf.upper())
+        combinacoes.append("uf ILIKE %s")
+        parametros.append(uf.upper() if "%" in uf else f"%{uf.upper()}%")
     if orgao:
-        combinacoes.append("orgao = %s")
-        parametros.append(orgao)
+        combinacoes.append("orgao ILIKE %s")
+        parametros.append(orgao if "%" in orgao else f"%{orgao}%")
     if similar:
         combinacoes.append("nome ILIKE %s")
-        parametros.append(similar)
+        parametros.append(similar if "%" in similar else f"%{similar}%")
 
     query = "SELECT nome, cpf, cargo, uf, orgao, remuneracao FROM servidores_busca"
     if combinacoes:
@@ -58,7 +58,7 @@ def search():
 
             parametros.append(limite)
             parametros.append((pagina - 1) * limite)
-            query += " ORDER BY nome, fonte, id LIMIT %s OFFSET %s"
+            query += " ORDER BY nome, fonte LIMIT %s OFFSET %s"
             cur.execute(query, parametros)
             result = cur.fetchall()
             

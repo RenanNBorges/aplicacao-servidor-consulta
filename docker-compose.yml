@@ -23,6 +23,26 @@ services:
       timeout: 3s
       retries: 10
 
+  db-seed:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: servidores-db-seed
+    restart: "no"
+    working_dir: /app/db
+    command: ["python", "importar_dados.py"]
+    volumes:
+      - ./db:/app/db
+    environment:
+      DB_HOST: db-server
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+    depends_on:
+      db-server:
+        condition: service_healthy
+
   backend:
     build:
       context: .
@@ -44,6 +64,8 @@ services:
     depends_on:
       db-server:
         condition: service_healthy
+      db-seed:
+        condition: service_completed_successfully
 
   frontend:
     build:

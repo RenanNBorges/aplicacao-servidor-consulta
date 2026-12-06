@@ -1,7 +1,7 @@
 import pandas as pd
 
 arquivo_cargos = "../db/raw_data/CARREIRA_082026.txt"
-arquivo_aposentados = "../db/raw_data/APOSENTADOS_082026.csv"
+arquivo_aposentados = "../db/raw_data/APOSENTADOS_052026_FULL.csv"
 
 # tipos
 tipos_cargos = {
@@ -67,7 +67,7 @@ def ler_arquivo(caminho, skiprows=0, sem_cabecalho=False, colunas=None):
     
     df = pd.read_csv(
         caminho, sep=";", encoding="cp1252", skiprows=skiprows, dtype="string", header=None if sem_cabecalho else "infer", 
-        names=colunas if sem_cabecalho else None, skipinitialspace=True, low_memory=False
+        names=colunas if sem_cabecalho else None, skipinitialspace=True, low_memory=False, on_bad_lines="skip"
     )
 
     df.columns = df.columns.str.strip()
@@ -163,7 +163,7 @@ cargos = ler_arquivo(arquivo_cargos,skiprows=1)
 cargos = remover_totais(cargos)
 cargos = converter_tipos(cargos, tipos_cargos)
 
-aposentados = ler_arquivo(arquivo_aposentados, sem_cabecalho=True, colunas=colunas_aposentados)
+aposentados = ler_arquivo(arquivo_aposentados, skiprows=1, sem_cabecalho=True, colunas=colunas_aposentados)
 aposentados = remover_totais(aposentados)
 aposentados = converter_tipos(aposentados, tipos_aposentados)
 

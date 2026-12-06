@@ -30,10 +30,10 @@ def test_consulta_por_nome(client, mock_db):
     parametros = argumentos[1]
 
     # verifica se a consulta SQL contém o filtro por nome
-    assert "nome = %s" in query
+    assert "nome ILIKE %s" in query
 
     # verifica se o nome pesquisado foi enviado como parâmetro
-    assert "ANA SILVA" in parametros
+    assert "%ANA SILVA%" in parametros
 
 
 def test_consulta_por_uf_minuscula(client, mock_db):
@@ -47,7 +47,7 @@ def test_consulta_por_uf_minuscula(client, mock_db):
     parametros = argumentos[1]
 
     # verifica se a API converteu a UF para letras maiúsculas
-    assert "RS" in parametros
+    assert "%RS%" in parametros
 
 
 def test_consulta_com_filtros_combinados(client, mock_db):
@@ -64,11 +64,11 @@ def test_consulta_com_filtros_combinados(client, mock_db):
     parametros = argumentos[1]
 
     # verifica se a consulta SQL contém os três filtros solicitados
-    assert "nome = %s" in query
-    assert "cargo = %s" in query
-    assert "uf = %s" in query
+    assert "nome ILIKE %s" in query
+    assert "cargo ILIKE %s" in query
+    assert "uf ILIKE %s" in query
 
     # verifica se os valores pesquisados foram enviados como parâmetros
-    assert "ANA SILVA" in parametros
-    assert "PROFESSORA" in parametros
-    assert "RS" in parametros
+    assert "%ANA SILVA%" in parametros
+    assert "%PROFESSORA%" in parametros
+    assert "%RS%" in parametros

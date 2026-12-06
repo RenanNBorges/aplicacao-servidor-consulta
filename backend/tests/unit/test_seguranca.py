@@ -18,10 +18,10 @@ def test_protecao_sql_injection(client, mock_db):
     parametros = argumentos[1]
 
     # verifica se a consulta utiliza um marcador para o valor do nome
-    assert "nome = %s" in query
+    assert "nome ILIKE %s" in query
 
     # verifica se a entrada maliciosa não foi inserida diretamente na consulta
     assert entrada_maliciosa not in query
 
     # verifica se a entrada foi enviada separadamente como parâmetro
-    assert entrada_maliciosa in parametros
+    assert f"%{entrada_maliciosa}%" in parametros

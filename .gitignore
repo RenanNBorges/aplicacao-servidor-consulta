@@ -3,7 +3,6 @@
 
 # Dados do banco
 db/raw_data/
-db/clean_data/
 
 # Ambiente virtual Python
 .venv/

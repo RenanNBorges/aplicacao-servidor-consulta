@@ -30,7 +30,7 @@ Valor da remuneração               0
 ==================================================
 APOSENTADOS
 ==================================================
-Quantidade de registros: 722
+Quantidade de registros: 398930
 Quantidade de colunas: 18
 
 Tipos das colunas:
@@ -56,21 +56,21 @@ Valor do Rendimento Líquido                                  Int64
 
 Valores ausentes:
 
-Nome                                                   0
-CPF                                                    0
-Matrícula do Servidor                                  0
-Nome do órgão                                          0
-Sigla do órgão                                         0
-Código do órgão superior                               0
-Cargo                                                  0
-Classe                                                47
-Padrão                                               205
-Referência                                             0
-Nível                                                  0
-Tipo de Aposentadoria                                  8
-Fundamentação da inatividade                           8
-Nome Diploma Legal                                   713
-Data publicação do Diploma Legal                       0
-Ocorrência de ingresso no serviço público              0
-Data de ocorrência de ingresso no serviço público      0
-Valor do Rendimento Líquido                            0
+Nome                                                     0
+CPF                                                      0
+Matrícula do Servidor                                    0
+Nome do órgão                                            0
+Sigla do órgão                                           0
+Código do órgão superior                                 0
+Cargo                                                   63
+Classe                                               12645
+Padrão                                               69827
+Referência                                               0
+Nível                                                    0
+Tipo de Aposentadoria                                    1
+Fundamentação da inatividade                             1
+Nome Diploma Legal                                     336
+Data publicação do Diploma Legal                         1
+Ocorrência de ingresso no serviço público             3335
+Data de ocorrência de ingresso no serviço público     3302
+Valor do Rendimento Líquido                              0

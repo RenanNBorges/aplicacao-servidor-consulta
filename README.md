@@ -65,44 +65,39 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Iniciar os serviços
+### 3. Preparar os dados limpos
 
-O projeto utiliza PostgreSQL como banco de dados relacional. Sua configuração de execução está definida no Docker Compose, junto com o backend e o frontend, e os scripts Python são responsáveis pela preparação e importação dos dados.
+Antes de iniciar os serviços no Docker, gere os arquivos CSV limpos em `db/clean_data/` a partir dos dados brutos em `db/raw_data/`:
+
+```bash
+cd db
+python preparar_dados.py
+cd ..
+```
+
+Esse passo gera `db/clean_data/cargos_limpos.csv` e `db/clean_data/aposentados_limpos.csv` (usando `pandas`, instalado via `pip install pandas` caso ainda não esteja no ambiente).
+
+### 4. Iniciar os serviços (e popular o banco automaticamente)
+
+O projeto utiliza PostgreSQL como banco de dados relacional. Sua configuração de execução está definida no Docker Compose, junto com o serviço de importação (`db-seed`), o backend e o frontend.
 
 Com o Docker Desktop em funcionamento e o arquivo `.env` configurado, execute na **raiz do projeto**:
 
-```
+```bash
 docker compose up -d --build
 ```
 
-Esse comando constrói as imagens do backend e do frontend e inicia os serviços definidos no `docker-compose.yml`.
+Esse comando constrói as imagens, inicia o PostgreSQL (aplicando `db/init.sql`), executa o contêiner `servidores-db-seed` para importar automaticamente os CSVs de `db/clean_data/` (caso as tabelas ainda estejam vazias) e, em seguida, inicia o backend e o frontend.
 
 Verifique se os contêineres estão em execução:
 
-```
+```bash
 docker compose ps
 ```
 
 O primeiro build do frontend pode levar alguns minutos, pois o Flutter é baixado dentro do contêiner.
 
-### 4. Importar os dados
-
-Adicione os arquivos de dados limpos ao diretório `clean_data`:
-
-```
-db/clean_data/aposentados_limpos.csv
-db/clean_data/cargos_limpos.csv
-```
-
-Caso ainda não existam, eles podem ser gerados a partir dos dados brutos com o script `db/preparar_dados.py`.
-
-Na raiz do projeto, execute o script de importação:
-
-```
-python db/importar_dados.py
-```
-
-O script roda fora do Docker e acessa o banco pela porta `5433`, usando as variáveis do `.env`.
+*(Caso precise rodar a importação manualmente fora do Docker, execute `cd db && python importar_dados.py`, que acessa o banco pela porta `5433` usando as variáveis do `.env`.)*
 
 ### 5. Acessar a aplicação
 
@@ -145,19 +140,19 @@ Resposta de erro retorna status `HTTP 503 Service Unavailable`:
 GET /api/servidores?page=x&<filtros>
 ```
 
-Retorna servidores ativos e aposentados, com paginação. Todos os parâmetros podem ser combinados. É
+Retorna servidores ativos e aposentados, com paginação. Todos os parâmetros podem ser combinados.
 
-É recomendado sempre enviar a página e pelo menos um filtro de busca (`nome`, `cargo`, `uf`, `orgao` ou `similar`).
+É recomendado sempre enviar a página e pelo menos um filtro de busca (`nome`, `cargo`, `uf`, `orgao` ou `similar`). Todos os filtros realizam busca por similaridade (`ILIKE`, insensível a maiúsculas/minúsculas e por trecho): caso o valor não contenha `%`, o backend envolve automaticamente em `%valor%`.
 
-| Parâmetro | Descrição                                   | Exemplo                     |
-| --------- | ------------------------------------------- | --------------------------- |
-| `nome`    | Nome completo (correspondência exata)       | `nome=JOAO DA SILVA`        |
-| `cargo`   | Cargo (correspondência exata)               | `cargo=PROFESSOR`           |
-| `uf`      | Sigla do estado                             | `uf=SP`                     |
-| `orgao`   | Órgão (correspondência exata)               | `orgao=MINISTERIO DA SAUDE` |
-| `similar` | Padrão de nome, usando `%` como curinga     | `similar=%25silva%25`       |
-| `limit`   | Registros por página (padrão e máximo: 100) | `limit=20`                  |
-| `page`    | Número da página (padrão: 1)                | `page=2`                    |
+| Parâmetro | Descrição                                                  | Exemplo                     |
+| --------- | ---------------------------------------------------------- | --------------------------- |
+| `nome`    | Trecho ou padrão do nome (`ILIKE`)                         | `nome=silva`                |
+| `cargo`   | Trecho ou padrão do cargo (`ILIKE`)                        | `cargo=professor`           |
+| `uf`      | Sigla ou trecho do estado (`ILIKE`)                        | `uf=sp`                     |
+| `orgao`   | Trecho ou padrão do órgão (`ILIKE`)                        | `orgao=saude`               |
+| `similar` | Padrão de nome (`ILIKE`), aceita `%` como curinga          | `similar=%25silva%25`       |
+| `limit`   | Registros por página (padrão e máximo: 100)                | `limit=20`                  |
+| `page`    | Número da página (padrão: 1)                               | `page=2`                    |
 
 Na URL, o `%` do parâmetro `similar` deve ser enviado como `%25`.
 
@@ -236,15 +231,16 @@ As 2 buscas que ocuparam as vagas foram atendidas e as demais foram recusadas, s
 
 ## Execução com Docker e Gunicorn
 
-O Docker Compose executa três contêineres:
+O Docker Compose gerencia quatro serviços:
 
-| Contêiner             | Função                           | Porta no computador |
-| --------------------- | -------------------------------- | ------------------- |
-| `servidores-db`       | Banco de dados PostgreSQL        | `5433`              |
-| `servidores-backend`  | API Flask executada com Gunicorn | `3000`              |
-| `servidores-frontend` | Frontend Flutter Web com Nginx   | `8080`              |
+| Contêiner             | Função                                                              | Porta no computador |
+| --------------------- | ------------------------------------------------------------------- | ------------------- |
+| `servidores-db`       | Banco de dados PostgreSQL                                           | `5433`              |
+| `servidores-db-seed`  | Importa automaticamente os CSVs limpos quando o banco está vazio    | —                   |
+| `servidores-backend`  | API Flask executada com Gunicorn                                    | `3000`              |
+| `servidores-frontend` | Frontend Flutter Web com Nginx                                      | `8080`              |
 
-O backend aguarda o PostgreSQL estar saudável antes de iniciar.
+O `db-seed` aguarda o PostgreSQL estar saudável para importar os dados (se as tabelas já estiverem populadas, ele apenas encerra sem duplicar registros), e o backend aguarda o `db-seed` concluir antes de iniciar.
 
 O backend utiliza **Gunicorn** como servidor WSGI, permitindo executar a aplicação Flask sem depender do servidor de desenvolvimento.
 
@@ -281,6 +277,7 @@ O Gunicorn é iniciado automaticamente quando o contêiner do backend é executa
 ```
 docker compose logs backend
 docker compose logs db-server
+docker compose logs db-seed
 docker compose logs frontend
 ```
 
