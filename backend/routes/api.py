@@ -95,3 +95,59 @@ def search():
     except psycopg.Error as e:
         logging.error("Busca de servidores falhou: %s", e)
         return jsonify({"status": "error", "message": "Erro ao consultar banco!"}), 503
+
+
+def _limite_opcoes(valor):
+    try:
+        limite = int(valor)
+    except (TypeError, ValueError):
+        return 50
+    return max(1, min(limite, 100))
+
+
+def _responder_lista(consulta, parametros):
+    try:
+        with get_connection() as conn:
+            cur = conn.cursor(row_factory=dict_row)
+            cur.execute(consulta, parametros)
+            nomes = [linha["nome"] for linha in cur.fetchall()]
+        return jsonify(total=len(nomes), data=nomes)
+    except psycopg.Error as e:
+        logging.error("Listagem falhou: %s", e)
+        return jsonify({"status": "error", "message": "Erro ao consultar banco!"}), 503
+
+
+@api.route("/cargos", methods=['GET'])
+def listar_cargos():
+    """Cargos que têm vínculo na base, para o autocomplete."""
+    termo = (req.args.get("q", "") or "").strip()
+    limite = _limite_opcoes(req.args.get("limit"))
+    consulta = (
+        "SELECT DISTINCT c.descricao AS nome FROM cargos c"
+        " JOIN vinculos v ON v.cargo_id = c.id"
+    )
+    parametros = []
+    if termo:
+        consulta += " WHERE c.descricao ILIKE %s"
+        parametros.append(f"%{termo}%")
+    consulta += " ORDER BY c.descricao LIMIT %s"
+    parametros.append(limite)
+    return _responder_lista(consulta, parametros)
+
+
+@api.route("/orgaos", methods=['GET'])
+def listar_orgaos():
+    """Órgãos que têm vínculo na base, para o autocomplete."""
+    termo = (req.args.get("q", "") or "").strip()
+    limite = _limite_opcoes(req.args.get("limit"))
+    consulta = (
+        "SELECT DISTINCT o.nome AS nome FROM orgaos o"
+        " JOIN vinculos v ON v.orgao_id = o.id"
+    )
+    parametros = []
+    if termo:
+        consulta += " WHERE o.nome ILIKE %s"
+        parametros.append(f"%{termo}%")
+    consulta += " ORDER BY o.nome LIMIT %s"
+    parametros.append(limite)
+    return _responder_lista(consulta, parametros)
