@@ -45,7 +45,8 @@ class _StatusConexaoBancoState extends State<StatusConexaoBanco> {
 
     try {
       final url = Uri.parse('${AppConfig.apiBaseUrl}/health/');
-      final resposta = await http.get(url).timeout(const Duration(seconds: 4));
+      final resposta =
+          await http.get(url).timeout(const Duration(seconds: 30));
 
       if (!mounted) return;
 
