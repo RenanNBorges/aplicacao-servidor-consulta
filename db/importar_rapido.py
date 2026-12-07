@@ -79,43 +79,43 @@ INSERT INTO cargos (codigo_carreira, descricao)
 SELECT DISTINCT NULL, cargo FROM aposentados_stage WHERE cargo IS NOT NULL AND cargo <> ''
 ON CONFLICT DO NOTHING;
 INSERT INTO vinculos (pessoa_id, orgao_id, cargo_id, situacao, matricula, uf, classe, padrao, referencia, nivel)
-SELECT DISTINCT p.id, o.id, c.id, ativo, NULL, NULLIF(s.uf_upag, ''), NULL, NULL, NULL, NULL
+SELECT DISTINCT p.id, o.id, c.id, 'ativo', NULL, NULLIF(s.uf_upag, ''), NULL, NULL, NULL, NULL
 FROM cargos_stage s
 JOIN pessoas p ON p.cpf = s.cpf AND p.nome = s.nome
 LEFT JOIN orgaos o ON o.nome = s.orgao_atuacao
 LEFT JOIN cargos c ON c.descricao = s.descricao_cargo_emprego AND (c.codigo_carreira = s.codigo_carreira OR (c.codigo_carreira IS NULL AND s.codigo_carreira IS NULL))
 ON CONFLICT DO NOTHING;
 INSERT INTO vinculos (pessoa_id, orgao_id, cargo_id, situacao, matricula, uf, classe, padrao, referencia, nivel)
-SELECT DISTINCT p.id, o.id, c.id, aposentado, NULLIF(s.matricula_servidor, ''), NULL, NULLIF(s.classe, ''), NULLIF(s.padrao, ''), NULLIF(s.referencia, ''), NULLIF(s.nivel, '')
+SELECT DISTINCT p.id, o.id, c.id, 'aposentado', NULLIF(s.matricula_servidor, ''), NULL, NULLIF(s.classe, ''), NULLIF(s.padrao, ''), NULLIF(s.referencia, ''), NULLIF(s.nivel, '')
 FROM aposentados_stage s
 JOIN pessoas p ON p.cpf = s.cpf AND p.nome = s.nome
 LEFT JOIN orgaos o ON o.nome = s.nome_orgao
 LEFT JOIN cargos c ON c.descricao = s.cargo
 ON CONFLICT DO NOTHING;
 INSERT INTO remuneracoes (vinculo_id, mes_referencia, valor)
-SELECT v.id, DATE 2026-08-01, (NULLIF(s.valor_remuneracao, '')::numeric / 100)
+SELECT v.id, DATE '2026-08-01', (NULLIF(s.valor_remuneracao, '')::numeric / 100)
 FROM cargos_stage s
 JOIN pessoas p ON p.cpf = s.cpf AND p.nome = s.nome
-JOIN vinculos v ON v.pessoa_id = p.id AND v.situacao = ativo
+JOIN vinculos v ON v.pessoa_id = p.id AND v.situacao = 'ativo'
 ON CONFLICT (vinculo_id, mes_referencia) DO NOTHING;
 INSERT INTO remuneracoes (vinculo_id, mes_referencia, valor)
-SELECT v.id, DATE 2026-05-01, (NULLIF(s.valor_rendimento_liquido, '')::numeric / 100)
+SELECT v.id, DATE '2026-05-01', (NULLIF(s.valor_rendimento_liquido, '')::numeric / 100)
 FROM aposentados_stage s
 JOIN pessoas p ON p.cpf = s.cpf AND p.nome = s.nome
-JOIN vinculos v ON v.pessoa_id = p.id AND v.situacao = aposentado AND (v.matricula = NULLIF(s.matricula_servidor, '') OR (v.matricula IS NULL AND NULLIF(s.matricula_servidor, '') IS NULL))
+JOIN vinculos v ON v.pessoa_id = p.id AND v.situacao = 'aposentado' AND (v.matricula = NULLIF(s.matricula_servidor, '') OR (v.matricula IS NULL AND NULLIF(s.matricula_servidor, '') IS NULL))
 ON CONFLICT (vinculo_id, mes_referencia) DO NOTHING;
 INSERT INTO aposentadorias (vinculo_id, tipo_aposentadoria, fundamentacao_inatividade, diploma_legal, data_publicacao_diploma_legal, ocorrencia_ingresso_servico_publico, data_ingresso_servico_publico)
 SELECT DISTINCT v.id, NULLIF(s.tipo_aposentadoria, ''), NULLIF(s.fundamentacao_inatividade, ''), NULLIF(s.nome_diploma_legal, ''), (CASE WHEN NULLIF(s.data_publicacao_diploma_legal, '') ~ '^[0-9]{8}$' THEN to_date(lpad(NULLIF(s.data_publicacao_diploma_legal, ''), 8, '0'), 'DDMMYYYY') ELSE NULLIF(s.data_publicacao_diploma_legal, '')::date END), NULLIF(s.ocorrencia_ingresso_servico_publico, ''), (CASE WHEN NULLIF(s.data_ingresso_servico_publico, '') ~ '^[0-9]{8}$' THEN to_date(lpad(NULLIF(s.data_ingresso_servico_publico, ''), 8, '0'), 'DDMMYYYY') ELSE NULLIF(s.data_ingresso_servico_publico, '')::date END)
 FROM aposentados_stage s
 JOIN pessoas p ON p.cpf = s.cpf AND p.nome = s.nome
-JOIN vinculos v ON v.pessoa_id = p.id AND v.situacao = aposentado AND (v.matricula = NULLIF(s.matricula_servidor, '') OR (v.matricula IS NULL AND NULLIF(s.matricula_servidor, '') IS NULL))
+JOIN vinculos v ON v.pessoa_id = p.id AND v.situacao = 'aposentado' AND (v.matricula = NULLIF(s.matricula_servidor, '') OR (v.matricula IS NULL AND NULLIF(s.matricula_servidor, '') IS NULL))
 ON CONFLICT (vinculo_id) DO NOTHING;
-SELECT pessoas, COUNT(*) FROM pessoas
-UNION ALL SELECT orgaos, COUNT(*) FROM orgaos
-UNION ALL SELECT cargos, COUNT(*) FROM cargos
-UNION ALL SELECT vinculos, COUNT(*) FROM vinculos
-UNION ALL SELECT remuneracoes, COUNT(*) FROM remuneracoes
-UNION ALL SELECT aposentadorias, COUNT(*) FROM aposentadorias;
+SELECT 'pessoas', COUNT(*) FROM pessoas
+UNION ALL SELECT 'orgaos', COUNT(*) FROM orgaos
+UNION ALL SELECT 'cargos', COUNT(*) FROM cargos
+UNION ALL SELECT 'vinculos', COUNT(*) FROM vinculos
+UNION ALL SELECT 'remuneracoes', COUNT(*) FROM remuneracoes
+UNION ALL SELECT 'aposentadorias', COUNT(*) FROM aposentadorias;
 """
 
 
