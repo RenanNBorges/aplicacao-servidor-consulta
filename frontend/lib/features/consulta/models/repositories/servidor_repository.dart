@@ -83,6 +83,11 @@ class ServidorRepository {
         case 503:
           throw Exception('O banco de dados está indisponível.');
 
+        case 429:
+          throw Exception(
+            'Muitas buscas ao mesmo tempo. Tente novamente em instantes.',
+          );
+
         case 400:
           throw const FormatException(
             'Parâmetros de busca inválidos enviados à API.',
@@ -99,6 +104,36 @@ class ServidorRepository {
       rethrow;
     } catch (erro) {
       throw Exception('Não foi possível se conectar à API: $erro');
+    }
+  }
+
+  Future<List<String>> buscarCargos(String termo) {
+    return _buscarOpcoes('/api/cargos', termo);
+  }
+
+  Future<List<String>> buscarOrgaos(String termo) {
+    return _buscarOpcoes('/api/orgaos', termo);
+  }
+
+  Future<List<String>> _buscarOpcoes(String caminho, String termo) async {
+    final urlFinal = Uri.parse(
+      '${AppConfig.apiBaseUrl}$caminho',
+    ).replace(queryParameters: {'q': termo, 'limit': '50'});
+
+    try {
+      final resposta = await _httpClient
+          .get(urlFinal)
+          .timeout(Duration(seconds: AppConfig.timeoutSegundos));
+
+      if (resposta.statusCode != 200) return [];
+
+      final Map<String, dynamic> bodyJson = jsonDecode(
+        utf8.decode(resposta.bodyBytes),
+      );
+      final List<dynamic> dados = bodyJson['data'] as List<dynamic>? ?? [];
+      return dados.map((item) => item.toString()).toList();
+    } catch (_) {
+      return [];
     }
   }
 }
