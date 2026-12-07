@@ -111,6 +111,9 @@ FROM aposentados_stage s
 JOIN pessoas p ON p.cpf = s.cpf AND p.nome = s.nome
 JOIN vinculos v ON v.pessoa_id = p.id AND v.situacao = 'aposentado' AND (v.matricula = NULLIF(s.matricula_servidor, '') OR (v.matricula IS NULL AND NULLIF(s.matricula_servidor, '') IS NULL))
 ON CONFLICT (vinculo_id) DO NOTHING;
+"""
+
+CONTAGENS = """
 SELECT 'pessoas', COUNT(*) FROM pessoas
 UNION ALL SELECT 'orgaos', COUNT(*) FROM orgaos
 UNION ALL SELECT 'cargos', COUNT(*) FROM cargos
@@ -147,6 +150,7 @@ def main():
                         copia.write(linha)
             print("aposentados_stage carregado")
             cursor.execute(NORMALIZAR)
+            cursor.execute(CONTAGENS)
             for nome, total in cursor.fetchall():
                 print(f"{nome}: {total}")
     print("Importacao concluida")
