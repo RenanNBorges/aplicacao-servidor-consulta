@@ -1,8 +1,4 @@
-"""Centraliza a conexão com o PostgreSQL.
-
-Usa DATABASE_URL quando definida (Neon, com sslmode=require) e cai para
-DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD quando não há DATABASE_URL.
-"""
+"""Conexão com o PostgreSQL. Usa DATABASE_URL quando definida, senão as variáveis DB_*."""
 
 import os
 from pathlib import Path
@@ -16,7 +12,7 @@ load_dotenv(env_path)
 
 
 def get_connection():
-    """Abre uma conexão com o PostgreSQL a partir de DATABASE_URL ou das variáveis DB_*."""
+    """Abre a conexão com o banco."""
     url = os.getenv("DATABASE_URL")
     if url:
         partes = urlparse(url)

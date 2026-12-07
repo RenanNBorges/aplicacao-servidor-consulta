@@ -1,9 +1,4 @@
-"""Busca de servidores na view servidores_busca (esquema 3FN).
-
-Filtros: nome, cargo, uf, orgao, similar e mes (mes_referencia, aceito
-como aaaa-mm, aaaa-mm-dd ou mm/aaaa). O total é calculado com COUNT(*),
-sem carregar todos os registros em memória.
-"""
+"""Busca de servidores. Filtros: nome, cargo, uf, orgao, similar e mes."""
 
 import logging
 from datetime import date
@@ -19,7 +14,7 @@ api = Blueprint("api", __name__, url_prefix="/api")
 
 
 def normalizar_mes(valor):
-    """Normaliza o filtro de mês para o primeiro dia do mês ou None quando inválido."""
+    """Normaliza o filtro de mês (inválido vira None)."""
     valor = (valor or "").strip()
     if not valor:
         return None
@@ -42,7 +37,7 @@ def normalizar_mes(valor):
 @api.route("/servidores", methods=['GET'])
 @limitar_concorrencia
 def search():
-    """Busca servidores com filtros combinados, paginação e total via COUNT(*)."""
+    """Busca servidores com filtros, paginação e total."""
     def safe_cast(param, tipo, default):
         try:
             return tipo(param)
