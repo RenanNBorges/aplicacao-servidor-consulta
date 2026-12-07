@@ -30,8 +30,8 @@ class Servidor {
       cargo: map['cargo'] as String? ?? 'Não informado',
       uf: map['uf'] as String? ?? 'Não informado',
       orgao: map['orgao'] as String? ?? 'Não informado',
-      // Converte num para double, tratando se vier null
-      remuneracao: (map['remuneracao'] as num?)?.toDouble() ?? 0.0,
+      // Converte num ou string para double, tratando se vier null
+      remuneracao: double.tryParse(map['remuneracao'].toString()) ?? 0.0,
     );
   }
 }
