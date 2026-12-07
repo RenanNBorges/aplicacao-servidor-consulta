@@ -43,25 +43,33 @@ class _StatusConexaoBancoState extends State<StatusConexaoBanco> {
     if (!mounted) return;
     setState(() => _estado = EstadoConexao.verificando);
 
-    try {
-      final url = Uri.parse('${AppConfig.apiBaseUrl}/health/');
-      final resposta =
-          await http.get(url).timeout(const Duration(seconds: 30));
+    for (var tentativa = 0; tentativa < 2; tentativa++) {
+      try {
+        final url = Uri.parse('${AppConfig.apiBaseUrl}/health/');
+        final resposta =
+            await http.get(url).timeout(const Duration(seconds: 30));
 
-      if (!mounted) return;
+        if (!mounted) return;
 
-      if (resposta.statusCode == 200) {
-        final dados = jsonDecode(resposta.body);
-        if (dados['database'] == 'connected') {
-          setState(() => _estado = EstadoConexao.conectado);
-          return;
+        if (resposta.statusCode == 200) {
+          final dados = jsonDecode(resposta.body);
+          if (dados['database'] == 'connected') {
+            setState(() => _estado = EstadoConexao.conectado);
+            return;
+          }
+        }
+      } catch (_) {
+        if (tentativa == 0) {
+          await Future.delayed(const Duration(seconds: 3));
+          continue;
         }
       }
-      setState(() => _estado = EstadoConexao.desconectado);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _estado = EstadoConexao.desconectado);
+      if (tentativa == 0) {
+        await Future.delayed(const Duration(seconds: 3));
       }
+    }
+    if (mounted) {
+      setState(() => _estado = EstadoConexao.desconectado);
     }
   }
 
@@ -76,7 +84,7 @@ class _StatusConexaoBancoState extends State<StatusConexaoBanco> {
       EstadoConexao.desconectado => (
         Colors.redAccent.shade200,
         'Offline',
-        'Falha de comunicação com o SGBD PostgreSQL (HTTP 503). Toque para tentar novamente.',
+        'Banco sem resposta no momento. Pode estar acordando. Toque para tentar novamente.',
       ),
       EstadoConexao.verificando => (
         Colors.amber.shade300,
