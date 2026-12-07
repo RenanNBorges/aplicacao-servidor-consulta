@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: aplicacao-servidor-consulta-backend
+    env: docker
+    dockerfilePath: ./backend/Dockerfile
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+  - type: static
+    name: aplicacao-servidor-consulta-frontend
+    buildCommand: |
+      git clone --depth 1 -b stable https://github.com/flutter/flutter.git /tmp/flutter
+      export PATH="/tmp/flutter/bin:$PATH"
+      cd frontend && flutter pub get && flutter build web --release --dart-define=API_BASE_URL=${API_BASE_URL}
+    staticPublishPath: frontend/build/web
+    envVars:
+      - key: API_BASE_URL
+        value: https://aplicacao-servidor-consulta-backend.onrender.com
