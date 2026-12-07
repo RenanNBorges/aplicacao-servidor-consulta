@@ -1,30 +1,65 @@
-import psycopg, logging
+"""Busca de servidores na view servidores_busca (esquema 3FN).
+
+Filtros: nome, cargo, uf, orgao, similar e mes (mes_referencia, aceito
+como aaaa-mm, aaaa-mm-dd ou mm/aaaa). O total é calculado com COUNT(*),
+sem carregar todos os registros em memória.
+"""
+
+import logging
+from datetime import date
+
+import psycopg
 from flask import Blueprint, jsonify, request as req
-from db import get_connection
 from psycopg.rows import dict_row
+
+from db import get_connection
 from limitador import limitar_concorrencia
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
+
+def normalizar_mes(valor):
+    """Normaliza o filtro de mês para o primeiro dia do mês ou None quando inválido."""
+    valor = (valor or "").strip()
+    if not valor:
+        return None
+    try:
+        return date.fromisoformat(valor[:10])
+    except ValueError:
+        pass
+    try:
+        ano, mes = valor.split("-")
+        return date(int(ano), int(mes), 1)
+    except ValueError:
+        pass
+    try:
+        mes, ano = valor.split("/")
+        return date(int(ano), int(mes), 1)
+    except ValueError:
+        return None
+
+
 @api.route("/servidores", methods=['GET'])
 @limitar_concorrencia
 def search():
+    """Busca servidores com filtros combinados, paginação e total via COUNT(*)."""
     def safe_cast(param, tipo, default):
         try:
             return tipo(param)
         except:
             return default
-        
+
     nome = req.args.get("nome", None)
     cargo = req.args.get("cargo", None)
     uf = req.args.get("uf", None)
     orgao = req.args.get("orgao", None)
     similar = req.args.get("similar", None)
+    mes = normalizar_mes(req.args.get("mes", None))
     limite = safe_cast(req.args.get("limit"), int, 100)
     pagina = safe_cast(req.args.get("page"), int, 1)
     limite = max(1, min(limite, 100))
     pagina = max(1, pagina)
-    
+
     combinacoes = []
     parametros = []
 
@@ -43,31 +78,25 @@ def search():
     if similar:
         combinacoes.append("nome ILIKE %s")
         parametros.append(similar if "%" in similar else f"%{similar}%")
+    if mes:
+        combinacoes.append("mes_referencia = %s")
+        parametros.append(mes)
 
-    query = "SELECT nome, cpf, cargo, uf, orgao, remuneracao FROM servidores_busca"
+    base = "SELECT nome, cpf, cargo, uf, orgao, remuneracao FROM servidores_busca"
     if combinacoes:
-        query += " WHERE " + " AND ".join(combinacoes)
+        base += " WHERE " + " AND ".join(combinacoes)
 
     try:
-        result = []
         with get_connection() as conn:
             cur = conn.cursor(row_factory=dict_row)
-
-            cur.execute(query, parametros)
-            total = len(cur.fetchall())
-
+            cur.execute("SELECT COUNT(*) AS total FROM (" + base + ") AS filtrados", parametros)
+            total = cur.fetchone()["total"]
             parametros.append(limite)
             parametros.append((pagina - 1) * limite)
-            query += " ORDER BY nome, fonte LIMIT %s OFFSET %s"
-            cur.execute(query, parametros)
+            cur.execute(base + " ORDER BY nome, fonte LIMIT %s OFFSET %s", parametros)
             result = cur.fetchall()
-            
         return jsonify(total=total, data=result)
 
     except psycopg.Error as e:
         logging.error("Busca de servidores falhou: %s", e)
-        return jsonify({"status": "error","message": "Erro ao consultar banco!"}), 503
-
-
-
-
+        return jsonify({"status": "error", "message": "Erro ao consultar banco!"}), 503
