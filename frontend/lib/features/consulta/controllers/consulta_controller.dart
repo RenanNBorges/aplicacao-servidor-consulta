@@ -15,6 +15,14 @@ class ConsultaController extends ChangeNotifier {
 
   ConsultaController(this._servidorRepository);
 
+  Future<List<String>> buscarCargos(String termo) {
+    return _servidorRepository.buscarCargos(termo);
+  }
+
+  Future<List<String>> buscarOrgaos(String termo) {
+    return _servidorRepository.buscarOrgaos(termo);
+  }
+
   Future<ResultadoPaginado> buscarServidores(ServidorFiltros filtros) async {
     filtrosAtivos = filtros;
     _actualState = ConsultaLoading();
