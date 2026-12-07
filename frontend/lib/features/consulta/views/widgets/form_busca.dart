@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:consulta_servidor/core/utils/app_feedback.dart';
 import 'package:consulta_servidor/features/consulta/controllers/consulta_controller.dart';
 import 'package:consulta_servidor/features/consulta/models/servidor_filtros.dart';
@@ -253,13 +255,12 @@ class _FormConsultaState extends State<FormConsulta> {
                                 width: 300,
                                 child: _CampoComLabel(
                                   label: 'Cargo / Profissão',
-                                  child: TextField(
+                                  child: _CampoAutocomplete(
+                                    hint: 'Ex: Auditor, Professor...',
+                                    icone: Icons.work_outline,
                                     controller: _cargoController,
-                                    onSubmitted: (_) => _dispararBusca(),
-                                    decoration: const InputDecoration(
-                                      hintText: 'Ex: Auditor, Professor...',
-                                      prefixIcon: Icon(Icons.work_outline),
-                                    ),
+                                    buscarOpcoes:
+                                        widget.controller.buscarCargos,
                                   ),
                                 ),
                               ),
@@ -268,15 +269,13 @@ class _FormConsultaState extends State<FormConsulta> {
                                 width: 340,
                                 child: _CampoComLabel(
                                   label: 'Órgão / Instituição',
-                                  child: TextField(
+                                  child: _CampoAutocomplete(
+                                    hint:
+                                        'Ex: Ministério da Educação...',
+                                    icone: Icons.account_balance_outlined,
                                     controller: _orgaoController,
-                                    onSubmitted: (_) => _dispararBusca(),
-                                    decoration: const InputDecoration(
-                                      hintText: 'Ex: Ministério da Educação...',
-                                      prefixIcon: Icon(
-                                        Icons.account_balance_outlined,
-                                      ),
-                                    ),
+                                    buscarOpcoes:
+                                        widget.controller.buscarOrgaos,
                                   ),
                                 ),
                               ),
@@ -395,6 +394,145 @@ class _CampoComLabel extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         child,
+      ],
+    );
+  }
+}
+
+class _CampoAutocomplete extends StatefulWidget {
+  final String hint;
+  final IconData icone;
+  final TextEditingController controller;
+  final Future<List<String>> Function(String termo) buscarOpcoes;
+
+  const _CampoAutocomplete({
+    required this.hint,
+    required this.icone,
+    required this.controller,
+    required this.buscarOpcoes,
+  });
+
+  @override
+  State<_CampoAutocomplete> createState() => _CampoAutocompleteState();
+}
+
+class _CampoAutocompleteState extends State<_CampoAutocomplete> {
+  final FocusNode _foco = FocusNode();
+  final List<String> _opcoes = [];
+  Timer? _espera;
+  bool _mostrarOpcoes = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _foco.addListener(() {
+      if (!_foco.hasFocus) {
+        Future.delayed(const Duration(milliseconds: 150), () {
+          if (mounted) setState(() => _mostrarOpcoes = false);
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _espera?.cancel();
+    _foco.dispose();
+    super.dispose();
+  }
+
+  void _aoDigitar(String texto) {
+    _espera?.cancel();
+    if (texto.trim().isEmpty) {
+      setState(() {
+        _opcoes.clear();
+        _mostrarOpcoes = false;
+      });
+      return;
+    }
+    _espera = Timer(const Duration(milliseconds: 300), () async {
+      final resultado = await widget.buscarOpcoes(texto.trim());
+      if (!mounted) return;
+      setState(() {
+        _opcoes
+          ..clear()
+          ..addAll(resultado);
+        _mostrarOpcoes = _opcoes.isNotEmpty && _foco.hasFocus;
+      });
+    });
+  }
+
+  void _escolher(String valor) {
+    widget.controller.text = valor;
+    setState(() {
+      _opcoes.clear();
+      _mostrarOpcoes = false;
+    });
+    _foco.unfocus();
+  }
+
+  void _limpar() {
+    widget.controller.clear();
+    setState(() {
+      _opcoes.clear();
+      _mostrarOpcoes = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: widget.controller,
+          focusNode: _foco,
+          onChanged: (texto) {
+            _aoDigitar(texto);
+            setState(() {});
+          },
+          onSubmitted: (_) => setState(() => _mostrarOpcoes = false),
+          decoration: InputDecoration(
+            hintText: widget.hint,
+            prefixIcon: Icon(widget.icone),
+            suffixIcon: widget.controller.text.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.clear, size: 18),
+                    onPressed: _limpar,
+                  )
+                : null,
+          ),
+        ),
+        if (_mostrarOpcoes)
+          Container(
+            margin: const EdgeInsets.only(top: 4),
+            constraints: const BoxConstraints(maxHeight: 200),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.grey.shade300),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black12,
+                  blurRadius: 8,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            ),
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: _opcoes.length,
+              itemBuilder: (context, indice) {
+                final opcao = _opcoes[indice];
+                return ListTile(
+                  dense: true,
+                  title: Text(opcao, style: const TextStyle(fontSize: 14)),
+                  onTap: () => _escolher(opcao),
+                );
+              },
+            ),
+          ),
       ],
     );
   }
