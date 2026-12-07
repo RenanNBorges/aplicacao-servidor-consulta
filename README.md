@@ -38,81 +38,71 @@ aplicacao-servidor-consulta/
 └── README.md
 ```
 
-## Modelagem do banco (3ª Forma Normal)
+## Banco de dados
 
-O esquema antigo tinha duas tabelas sem chave primária (`cargos` e
-`aposentados`) com nome, órgão e cargo repetidos em texto em cada linha.
-Isso violava a 3FN: atributos que dependiam de outra coisa que não a
-chave da tabela. Por exemplo, `descricao_cargo_emprego` dependia de
-`codigo_carreira`, `sigla_orgao` e `codigo_orgao_superior` dependiam do
-órgão, e `classe`, `padrao`, `referencia` e `nivel` dependiam do cargo,
-não da pessoa. Também não havia como representar o mesmo servidor em
-vários meses, nem uni-lo entre ativos e aposentados.
+Antes o banco tinha só duas tabelas, `cargos` e `aposentados`, sem chave
+primária e com nome, órgão e cargo repetidos em texto em cada linha. Um
+mesmo servidor não podia aparecer em vários meses, e não tinha como ligar
+um registro de ativo com um de aposentado.
 
-O novo esquema (`db/init.sql`, para banco novo — ele remove as tabelas
-antigas `cargos` e `aposentados`) é:
+Agora o banco ficou assim (`db/init.sql`, vale para banco novo, ele apaga
+as tabelas antigas):
 
 ```
-pessoas        (id PK, cpf, nome)                          UNIQUE(cpf, nome)
-orgaos         (id PK, nome UNIQUE, sigla, codigo_orgao_superior)
-cargos         (id PK, codigo_carreira, descricao)         UNIQUE(codigo_carreira, descricao)
-vinculos       (id PK, pessoa_id FK, orgao_id FK, cargo_id FK,
+pessoas        (id, cpf, nome)                          UNIQUE(cpf, nome)
+orgaos         (id, nome UNIQUE, sigla, codigo_orgao_superior)
+cargos         (id, codigo_carreira, descricao)         UNIQUE(codigo_carreira, descricao)
+vinculos       (id, pessoa_id, orgao_id, cargo_id,
                 situacao ativo/aposentado, matricula, uf,
                 classe, padrao, referencia, nivel)
-remuneracoes   (id PK, vinculo_id FK, mes_referencia DATE,
-                valor NUMERIC(12,2))                      UNIQUE(vinculo_id, mes_referencia)
-aposentadorias (vinculo_id PK/FK, tipo_aposentadoria,
+remuneracoes   (id, vinculo_id, mes_referencia DATE,
+                valor NUMERIC(12,2))                   UNIQUE(vinculo_id, mes_referencia)
+aposentadorias (vinculo_id, tipo_aposentadoria,
                 fundamentacao_inatividade, diploma_legal,
                 data_publicacao_diploma_legal,
                 ocorrencia_ingresso_servico_publico,
                 data_ingresso_servico_publico)
 ```
 
-- Cada pessoa, órgão e cargo existe uma única vez; o vínculo liga os
-  três e guarda o que é próprio do vínculo (matrícula, UF, classe,
-  padrão, referência, nível e situação).
-- A remuneração é uma linha por vínculo e mês, então o mesmo servidor
-  pode ter jan a nov/2026 sem duplicar nome, órgão ou cargo.
-- Os dados da aposentadoria ficam numa tabela própria, com o vínculo
-  como chave, em vez de repetidos em cada linha de aposentado.
-- O CPF do Portal da Transparência vem mascarado (`***.123.456-**`),
-  por isso ele não é chave primária: pessoas diferentes podem ter o
-  mesmo CPF mascarado. A identidade é o `id` serial, e a deduplicação
-  usa `(cpf, nome)`.
+Cada pessoa, órgão e cargo existe uma vez só. O vínculo liga os três e
+guarda matrícula, UF, classe, padrão, referência, nível e situação. A
+remuneração é uma linha por vínculo e mês, então o mesmo servidor pode
+ter jan a nov/2026 sem duplicar o resto. Os dados da aposentadoria ficam
+numa tabela própria.
 
-A view `servidores_busca` foi mantida compatível com a API: devolve
-`nome, cpf, cargo, uf, orgao, remuneracao, fonte` (fonte `cargos` para
-ativos e `aposentados` para aposentados, como antes), com a coluna
-adicional `mes_referencia` para o filtro de mês. Aposentados continuam
-com `uf` NULL na view. Índices GIN com `pg_trgm` em nome, cargo e órgão,
-e índices B-tree em vínculos e remunerações.
+O CPF do Portal vem mascarado (`***.123.456-**`), então ele não serve
+como chave primária. A identidade é o `id`, e a deduplicação usa
+`(cpf, nome)`.
+
+A view `servidores_busca` continua devolvendo `nome, cpf, cargo, uf,
+orgao, remuneracao, fonte` (fonte `cargos` para ativos e `aposentados`
+para aposentados), com `mes_referencia` a mais para filtrar por mês.
+Aposentados continuam com `uf` NULL na view. Índices GIN com `pg_trgm`
+em nome, cargo e órgão, e índices normais em vínculos e remunerações.
 
 ## Correção do converter_real
 
-`db/preparar_dados.py` tinha um bug em `converter_real()`: ele removia
-o ponto duas vezes, então `"8.500,00"` virava `850000` em vez de
-`8500.0`. A função agora remove o ponto (separador de milhar) uma única
-vez, troca a vírgula por ponto (separador decimal) e só então converte
-para número. Os valores passam a ser `NUMERIC(12,2)` no banco, e não
-mais inteiros sem casas decimais.
+O `converter_real()` em `db/preparar_dados.py` estava com um erro: ele
+removia o ponto duas vezes, então `"8.500,00"` virava `850000` em vez de
+`8500.0`. Agora ele tira o ponto (milhar) uma vez só, troca a vírgula
+por ponto e depois converte. Os valores no banco passaram a ser
+`NUMERIC(12,2)`.
 
-## Dados: fontes e meses cobertos
+## Dados: fontes e meses
 
 Fonte: Portal Brasileiro de Dados Abertos (dados.gov.br), conjuntos
-Gestão de Pessoas do Executivo Federal — Aposentados e
-Carreiras/Cargos, arquivos mensais do Portal da Transparência.
-Detalhes e nomes esperados dos arquivos em `db/fontes.md`.
+Gestão de Pessoas do Executivo Federal — Aposentados e Carreiras/Cargos,
+arquivos mensais do Portal da Transparência. Os nomes dos arquivos estão
+em `db/fontes.md`.
 
 - Ativos: só agosto/2026 (`CARREIRA_082026.txt`, 1.092.160 linhas).
-- Aposentados: janeiro a novembro/2026, um arquivo mensal
-  `APOSENTADOS_MM2026*.csv` por mês. Dezembro/2026 ainda não estava
-  publicado em 07/12/2026. Hoje o repositório só tem maio/2026
-  (398.930 linhas); os demais meses precisam ser baixados para
-  `db/raw_data/` antes de rodar o preparo.
+- Aposentados: janeiro a novembro/2026, um arquivo `APOSENTADOS_MM2026*.csv`
+  por mês. Dezembro/2026 ainda não tinha sido publicado em 07/12/2026.
+  Hoje o repositório só tem maio/2026 (398.930 linhas), os outros meses
+  precisam ser baixados para `db/raw_data/` antes de rodar o preparo.
 
-Atenção ao volume: onze meses de aposentados somam cerca de 4,4
-milhões de linhas de remuneração. Validar contra o limite de
-armazenamento do plano Free do Neon antes de importar tudo.
+Onze meses de aposentados dão uns 4,4 milhões de linhas de remuneração.
+Antes de importar tudo, vale conferir se cabe no plano Free do Neon.
 
 ## Execução
 
@@ -155,10 +145,10 @@ cd ..
 ```
 
 Esse passo gera `db/clean_data/cargos_limpos.csv` e
-`db/clean_data/aposentados_limpos.csv` (usando `pandas`, instalado via
-`pip install pandas` caso ainda não esteja no ambiente). O script
-espera os arquivos mensais de aposentados de jan a nov/2026 em
-`db/raw_data/` e falha com mensagem clara se algum mês estiver faltando.
+`db/clean_data/aposentados_limpos.csv` (usa `pandas`, instala com
+`pip install pandas` se ainda não tiver). Os arquivos mensais de
+aposentados de jan a nov/2026 têm que estar em `db/raw_data/`, senão o
+script para com erro.
 
 ### 4. Criar as tabelas no Neon
 
@@ -175,9 +165,9 @@ cd ..
 ```
 
 O script usa `DATABASE_URL` quando definida (com `sslmode=require`)
-e cai para as variáveis `DB_*` quando não há `DATABASE_URL`. A
-importação é idempotente: pessoas, órgãos, cargos e vínculos já
-existentes são reaproveitados, e remunerações repetidas são ignoradas.
+e as variáveis `DB_*` quando não há `DATABASE_URL`. Dá pra rodar de
+novo sem duplicar: o que já existe é reaproveitado e remuneração
+repetida é ignorada.
 
 ### 6. Iniciar os serviços locais (Docker)
 
@@ -261,9 +251,12 @@ Resposta de erro retorna status `HTTP 503 Service Unavailable`:
 GET /api/servidores?page=x&<filtros>
 ```
 
-Retorna servidores ativos e aposentados, com paginação. Todos os parâmetros podem ser combinados.
-
-É recomendado sempre enviar a página e pelo menos um filtro de busca (`nome`, `cargo`, `uf`, `orgao` ou `similar`). Todos os filtros realizam busca por similaridade (`ILIKE`, insensível a maiúsculas/minúsculas e por trecho): caso o valor não contenha `%`, o backend envolve automaticamente em `%valor%`. O total é calculado com `COUNT(*)`, sem carregar todos os registros em memória.
+Retorna servidores ativos e aposentados, com paginação. Dá pra
+combinar os filtros. O ideal é mandar a página e pelo menos um filtro
+(`nome`, `cargo`, `uf`, `orgao` ou `similar`). Os filtros usam `ILIKE`,
+então não importa maiúscula ou minúscula e vale trecho do texto: se o
+valor não tiver `%`, o backend coloca `%valor%` sozinho. O total vem
+de um `COUNT(*)`, sem trazer todos os registros pra memória.
 
 | Parâmetro | Descrição                                                  | Exemplo                     |
 | --------- | ---------------------------------------------------------- | --------------------------- |
@@ -414,7 +407,7 @@ docker compose down
 
 Esse comando encerra e remove os contêineres, preservando o volume de dados do PostgreSQL.
 
-**Atenção:** não utilize `docker compose down -v` se quiser manter os dados armazenados no banco.
+Não usa `docker compose down -v` se quiser manter os dados do banco.
 
 O `init.sql` só é executado quando o banco é criado pela primeira vez. Alterações posteriores nele não são aplicadas automaticamente a um banco existente.
 
