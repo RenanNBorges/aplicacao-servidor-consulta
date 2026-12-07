@@ -4,8 +4,9 @@ Carrega os CSVs limpos com COPY para tabelas temporarias e depois
 normaliza tudo com INSERT SELECT dentro do banco. Bem mais rapido
 que inserir linha por linha, que levaria horas com 1,5 milhao de linhas.
 
-Ativos: ago/2026. Aposentados: mai/2026, mes fixo 2026-05-01 porque
-o arquivo limpo nao tem coluna de mes.
+Ativos: ago/2026, limitado a 300 mil linhas porque o Neon Free tem
+limite de 1 GB e o arquivo completo nao cabe. Aposentados: mai/2026,
+mes fixo 2026-05-01 porque o arquivo limpo nao tem coluna de mes.
 """
 
 import os
@@ -134,9 +135,11 @@ def main():
             with open(PATH_CARGOS, encoding="utf-8") as f:
                 next(f)
                 with cursor.copy("COPY cargos_stage FROM STDIN WITH (FORMAT csv, HEADER false)") as copia:
-                    for linha in f:
+                    for i, linha in enumerate(f):
+                        if i >= 300000:
+                            break
                         copia.write(linha)
-            print("cargos_stage carregado")
+            print("cargos_stage carregado (limite 300000 linhas)")
             with open(PATH_APOSENTADOS, encoding="utf-8") as f:
                 next(f)
                 with cursor.copy("COPY aposentados_stage FROM STDIN WITH (FORMAT csv, HEADER false)") as copia:
