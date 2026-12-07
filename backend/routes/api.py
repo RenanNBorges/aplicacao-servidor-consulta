@@ -60,7 +60,7 @@ def search():
 
     if nome:
         combinacoes.append("nome ILIKE %s")
-        parametros.append(nome if "%" in nome else f"%{nome}%")
+        parametros.append(nome)
     if cargo:
         combinacoes.append("cargo ILIKE %s")
         parametros.append(cargo if "%" in cargo else f"%{cargo}%")
