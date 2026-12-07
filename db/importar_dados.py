@@ -1,14 +1,8 @@
-"""Importa os CSVs limpos para as tabelas normalizadas (3FN).
+"""Importa os CSVs limpos para o banco.
 
-Lê db/clean_data/cargos_limpos.csv (ativos, ago/2026) e
-db/clean_data/aposentados_limpos.csv (aposentados, jan a nov/2026),
-deduplica pessoas, órgãos e cargos, cria vínculos e insere uma
-remuneração por vínculo e mês. A reexecução é segura: registros já
-importados são reaproveitados e remunerações repetidas são ignoradas.
-
-Conexão: usa DATABASE_URL quando definida (Neon, com sslmode=require)
-e cai para DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD quando não há
-DATABASE_URL. Nenhuma variável obrigatória levanta KeyError.
+Ativos de ago/2026 e aposentados de jan a nov/2026. Usa DATABASE_URL
+quando definida, senão as variáveis DB_*. Dá pra rodar de novo sem
+duplicar o que já foi importado.
 """
 
 import csv
@@ -45,7 +39,7 @@ COLUNAS_APOSENTADOS = [
 
 
 def config_conexao():
-    """Monta a configuração de conexão a partir de DATABASE_URL ou das variáveis DB_*."""
+    """Monta a conexão a partir de DATABASE_URL ou das variáveis DB_*."""
     url = os.getenv("DATABASE_URL")
     if url:
         partes = urlparse(url)
@@ -72,7 +66,7 @@ def config_conexao():
 
 
 def validar_config(config):
-    """Garante que banco, usuário e senha foram informados antes de conectar."""
+    """Confere se banco, usuário e senha foram informados."""
     faltando = [chave for chave in ("dbname", "user", "password") if not config.get(chave)]
     if faltando:
         raise RuntimeError(
@@ -82,7 +76,7 @@ def validar_config(config):
 
 
 def normalizar_mes(valor):
-    """Normaliza o mês de referência para o primeiro dia do mês."""
+    """Deixa o mês de referência como o primeiro dia do mês."""
     valor = (valor or "").strip()
     if not valor:
         return None
@@ -98,7 +92,7 @@ def normalizar_mes(valor):
 
 
 def normalizar_data(valor):
-    """Normaliza uma data no formato aaaa-mm-dd, aceitando vazio como None."""
+    """Normaliza uma data aaaa-mm-dd, vazio vira None."""
     valor = (valor or "").strip()
     if not valor or valor.lower() in ("nat", "none", "null"):
         return None
@@ -106,7 +100,7 @@ def normalizar_data(valor):
 
 
 def valor_ou_none(valor):
-    """Converte string vazia em None, mantendo o restante como está."""
+    """String vazia vira None."""
     if valor is None:
         return None
     valor = valor.strip()
@@ -114,7 +108,7 @@ def valor_ou_none(valor):
 
 
 class Importador:
-    """Importa os CSVs limpos para o esquema normalizado, com caches de deduplicação."""
+    """Importa os CSVs limpos para o banco."""
 
     def __init__(self, cursor):
         self.cursor = cursor
@@ -125,7 +119,7 @@ class Importador:
         self.totais = {"pessoas": 0, "orgaos": 0, "cargos": 0, "vinculos": 0, "remuneracoes": 0, "aposentadorias": 0}
 
     def pessoa_id(self, cpf, nome):
-        """Retorna o id da pessoa, criando o registro quando não existe."""
+        """Devolve o id da pessoa, criando se não existir."""
         chave = (cpf, nome)
         if chave in self.pessoas:
             return self.pessoas[chave]
@@ -145,7 +139,7 @@ class Importador:
         return pessoa_id
 
     def orgao_id(self, nome, sigla, codigo_superior):
-        """Retorna o id do órgão, criando o registro quando não existe."""
+        """Devolve o id do órgão, criando se não existir."""
         if not nome:
             return None
         if nome in self.orgaos:
@@ -170,7 +164,7 @@ class Importador:
         return orgao_id
 
     def cargo_id(self, codigo_carreira, descricao):
-        """Retorna o id do cargo, criando o registro quando não existe."""
+        """Devolve o id do cargo, criando se não existir."""
         if not descricao:
             return None
         chave = (codigo_carreira, descricao)
@@ -194,7 +188,7 @@ class Importador:
         return cargo
 
     def vinculo_id(self, pessoa, orgao, cargo, situacao, matricula, uf, classe, padrao, referencia, nivel):
-        """Retorna o id do vínculo, criando o registro quando não existe."""
+        """Devolve o id do vínculo, criando se não existir."""
         chave = (pessoa, orgao, cargo, situacao, matricula)
         if chave in self.vinculos:
             return self.vinculos[chave]
@@ -219,7 +213,7 @@ class Importador:
         return vinculo
 
     def remuneracao(self, vinculo, mes, valor):
-        """Insere a remuneração do mês, ignorando se já existir para o vínculo."""
+        """Insere a remuneração do mês, ignora se já existir."""
         if mes is None:
             return
         self.cursor.execute(
@@ -231,7 +225,7 @@ class Importador:
             self.totais["remuneracoes"] += 1
 
     def aposentadoria(self, vinculo, linha):
-        """Insere os dados da aposentadoria do vínculo, ignorando se já existir."""
+        """Insere os dados da aposentadoria, ignora se já existir."""
         self.cursor.execute(
             "INSERT INTO aposentadorias (vinculo_id, tipo_aposentadoria, fundamentacao_inatividade, diploma_legal, "
             "data_publicacao_diploma_legal, ocorrencia_ingresso_servico_publico, data_ingresso_servico_publico) "
@@ -250,7 +244,7 @@ class Importador:
             self.totais["aposentadorias"] += 1
 
     def importar_cargos(self, caminho):
-        """Importa os ativos de agosto/2026 para o esquema normalizado."""
+        """Importa os ativos de agosto/2026."""
         with open(caminho, mode="r", encoding="utf-8", newline="") as f:
             leitor = csv.DictReader(f)
             ausentes = set(COLUNAS_CARGOS) - set(leitor.fieldnames or [])
@@ -267,7 +261,7 @@ class Importador:
                 self.remuneracao(vinculo, normalizar_mes(linha["mes_referencia"]), valor_ou_none(linha["valor_remuneracao"]))
 
     def importar_aposentados(self, caminho):
-        """Importa os aposentados de jan a nov/2026 para o esquema normalizado."""
+        """Importa os aposentados de jan a nov/2026."""
         with open(caminho, mode="r", encoding="utf-8", newline="") as f:
             leitor = csv.DictReader(f)
             ausentes = set(COLUNAS_APOSENTADOS) - set(leitor.fieldnames or [])

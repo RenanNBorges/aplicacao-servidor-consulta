@@ -1,12 +1,7 @@
 """Prepara e limpa os dados brutos do Portal da Transparência.
 
-Fontes: dados.gov.br, conjuntos Gestão de Pessoas do Executivo Federal
-(Aposentados e Carreiras/Cargos), arquivos mensais do Portal da
-Transparência. Ver db/fontes.md para os nomes esperados dos arquivos.
-
-Ativos ficam só com agosto/2026 (CARREIRA_082026.txt). Aposentados cobrem
-janeiro a novembro/2026, um arquivo mensal APOSENTADOS_MM2026*.csv por
-mês, com a coluna mes_referencia derivada do nome do arquivo.
+Ativos: só agosto/2026. Aposentados: um arquivo por mês, jan a nov/2026.
+Ver db/fontes.md para os nomes dos arquivos.
 """
 
 import glob
@@ -73,7 +68,7 @@ MAPEAMENTO_APOSENTADOS = {
 
 
 def limpar_textos(df):
-    """Remove espaços e normaliza marcadores de ausência para NA."""
+    """Tira espaços e troca marcadores de ausência por NA."""
     df = df.copy()
     for coluna in df.select_dtypes(include=["object", "string"]).columns:
         df[coluna] = df[coluna].str.strip()
@@ -82,7 +77,7 @@ def limpar_textos(df):
 
 
 def ler_arquivo(caminho, skiprows=0, sem_cabecalho=False, colunas=None):
-    """Lê um arquivo do Portal da Transparência em DataFrame limpo."""
+    """Lê um arquivo do Portal e devolve um DataFrame limpo."""
     df = pd.read_csv(
         caminho, sep=";", encoding="cp1252", skiprows=skiprows, dtype="string", header=None if sem_cabecalho else "infer",
         names=colunas if sem_cabecalho else None, skipinitialspace=True, low_memory=False, on_bad_lines="skip"
@@ -99,11 +94,7 @@ def ler_arquivo(caminho, skiprows=0, sem_cabecalho=False, colunas=None):
 
 
 def converter_real(serie):
-    """Converte valores no formato brasileiro para número.
-
-    Exemplo: "8.500,00" vira 8500.0. O ponto é separador de milhar e é
-    removido uma única vez; a vírgula é o separador decimal.
-    """
+    """Converte valor em formato brasileiro para número ("8.500,00" vira 8500.0)."""
     serie = serie.str.strip()
     serie = serie.str.replace(".", "", regex=False)
     serie = serie.str.replace(",", ".", regex=False)
@@ -111,7 +102,7 @@ def converter_real(serie):
 
 
 def converter_data(serie):
-    """Converte datas nos formatos dd/mm/aaaa e ddmmaaaa."""
+    """Converte datas dd/mm/aaaa e ddmmaaaa."""
     serie = serie.str.strip()
     resultado = pd.to_datetime(serie, format="%d/%m/%Y", errors="coerce")
     faltantes = resultado.isna() & serie.notna()
@@ -120,7 +111,7 @@ def converter_data(serie):
 
 
 def normalizar_mes_referencia(serie):
-    """Normaliza o mês de referência para o primeiro dia do mês (DATE)."""
+    """Deixa o mês de referência como o primeiro dia do mês."""
     serie = serie.astype("string").str.strip()
     resultado = pd.to_datetime(serie, format="%Y-%m-%d", errors="coerce")
     faltantes = resultado.isna() & serie.notna()
@@ -131,11 +122,7 @@ def normalizar_mes_referencia(serie):
 
 
 def mes_do_arquivo_aposentados(caminho):
-    """Deriva o mês de referência do nome do arquivo mensal.
-
-    Espera APOSENTADOS_MM2026*.csv, por exemplo APOSENTADOS_052026_FULL.csv
-    vira 2026-05-01. Levanta erro se o nome não seguir o padrão.
-    """
+    """Tira o mês de referência do nome do arquivo (APOSENTADOS_MM2026*.csv)."""
     match = re.search(r"APOSENTADOS_(\d{2})(\d{4})", Path(caminho).name)
     if not match:
         raise ValueError(f"Nome de arquivo fora do padrão esperado APOSENTADOS_MM2026*.csv: {caminho}")
@@ -145,7 +132,7 @@ def mes_do_arquivo_aposentados(caminho):
 
 
 def converter_tipos(df, tipos):
-    """Aplica a conversão de tipos declarada para cada coluna."""
+    """Aplica a conversão de tipos de cada coluna."""
     df = df.copy()
     for coluna, tipo in tipos.items():
         if coluna not in df.columns:
@@ -163,7 +150,7 @@ def converter_tipos(df, tipos):
 
 
 def remover_totais(df):
-    """Remove linhas de total do arquivo, identificadas pelo nome."""
+    """Tira as linhas de total do arquivo."""
     if "Nome" not in df.columns:
         return df
     linhas_servidores = []
@@ -179,7 +166,7 @@ def remover_totais(df):
 
 
 def log_dataframe(nome, df):
-    """Anexa ao log a contagem, os tipos e os ausentes do DataFrame."""
+    """Escreve contagem, tipos e ausentes no log."""
     DIR_CLEAN.mkdir(parents=True, exist_ok=True)
     with open(DIR_CLEAN / "log.txt", "a", encoding="utf-8") as f:
         f.write(f"\n{'=' * 50}\n")
@@ -194,7 +181,7 @@ def log_dataframe(nome, df):
 
 
 def preparar_cargos():
-    """Prepara os ativos de agosto/2026 a partir de CARREIRA_082026.txt."""
+    """Prepara os ativos de agosto/2026."""
     if not ARQUIVO_CARGOS.is_file():
         raise FileNotFoundError(f"Arquivo não encontrado: {ARQUIVO_CARGOS}")
     cargos = ler_arquivo(ARQUIVO_CARGOS, skiprows=1)
@@ -208,11 +195,7 @@ def preparar_cargos():
 
 
 def preparar_aposentados():
-    """Prepara os aposentados de janeiro a novembro/2026.
-
-    Lê um arquivo mensal por mês em db/raw_data/, deriva o mês de
-    referência do nome do arquivo e concatena tudo em um único CSV limpo.
-    """
+    """Prepara os aposentados de jan a nov/2026, um arquivo por mês."""
     arquivos = sorted(glob.glob(str(DIR_RAW / PADRAO_APOSENTADOS)))
     if not arquivos:
         raise FileNotFoundError(
