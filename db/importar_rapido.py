@@ -132,7 +132,7 @@ def main():
         if not arquivo.is_file():
             raise FileNotFoundError(f"Arquivo nao encontrado: {arquivo}")
     config = config_conexao()
-    with psycopg.connect(**config) as conexao:
+    with psycopg.connect(**config, autocommit=True) as conexao:
         with conexao.cursor() as cursor:
             cursor.execute(SQL)
             with open(PATH_CARGOS, encoding="utf-8") as f:
