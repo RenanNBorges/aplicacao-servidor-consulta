@@ -20,9 +20,10 @@ aplicacao-servidor-consulta/
 ├── db/
 │   ├── clean_data/                 # armazena os dados limpos
 │   │   └── log.txt                 # log dos dados
-│   ├── importar_dados.py           # importa os dados para o banco
+│   ├── fontes.md                   # fontes dos dados e arquivos mensais esperados
+│   ├── importar_dados.py           # importa os dados para o banco normalizado
 │   ├── preparar_dados.py           # prepara e limpa os dados
-│   └── init.sql                    # SQL de inicialização e estruturação do banco
+│   └── init.sql                    # SQL de inicialização e estruturação do banco (3FN)
 │
 ├── frontend/
 │   ├── lib/                        # código-fonte Dart
@@ -30,22 +31,98 @@ aplicacao-servidor-consulta/
 │   ├── nginx.conf                  # configuração do servidor web do frontend
 │   └── Dockerfile                  # imagem do frontend (build Flutter Web + Nginx)
 │
-├── .env
-├── .gitignore
+├── .env.example
+├── render.yaml                     # deploy no Render (backend Docker + frontend estático)
 ├── docker-compose.yml
 ├── requirements.txt
 └── README.md
 ```
 
-## Execução
+## Modelagem do banco (3ª Forma Normal)
 
-Siga os passos abaixo para configurar e executar a aplicação completa.
+O esquema antigo tinha duas tabelas sem chave primária (`cargos` e
+`aposentados`) com nome, órgão e cargo repetidos em texto em cada linha.
+Isso violava a 3FN: atributos que dependiam de outra coisa que não a
+chave da tabela. Por exemplo, `descricao_cargo_emprego` dependia de
+`codigo_carreira`, `sigla_orgao` e `codigo_orgao_superior` dependiam do
+órgão, e `classe`, `padrao`, `referencia` e `nivel` dependiam do cargo,
+não da pessoa. Também não havia como representar o mesmo servidor em
+vários meses, nem uni-lo entre ativos e aposentados.
+
+O novo esquema (`db/init.sql`, para banco novo — ele remove as tabelas
+antigas `cargos` e `aposentados`) é:
+
+```
+pessoas        (id PK, cpf, nome)                          UNIQUE(cpf, nome)
+orgaos         (id PK, nome UNIQUE, sigla, codigo_orgao_superior)
+cargos         (id PK, codigo_carreira, descricao)         UNIQUE(codigo_carreira, descricao)
+vinculos       (id PK, pessoa_id FK, orgao_id FK, cargo_id FK,
+                situacao ativo/aposentado, matricula, uf,
+                classe, padrao, referencia, nivel)
+remuneracoes   (id PK, vinculo_id FK, mes_referencia DATE,
+                valor NUMERIC(12,2))                      UNIQUE(vinculo_id, mes_referencia)
+aposentadorias (vinculo_id PK/FK, tipo_aposentadoria,
+                fundamentacao_inatividade, diploma_legal,
+                data_publicacao_diploma_legal,
+                ocorrencia_ingresso_servico_publico,
+                data_ingresso_servico_publico)
+```
+
+- Cada pessoa, órgão e cargo existe uma única vez; o vínculo liga os
+  três e guarda o que é próprio do vínculo (matrícula, UF, classe,
+  padrão, referência, nível e situação).
+- A remuneração é uma linha por vínculo e mês, então o mesmo servidor
+  pode ter jan a nov/2026 sem duplicar nome, órgão ou cargo.
+- Os dados da aposentadoria ficam numa tabela própria, com o vínculo
+  como chave, em vez de repetidos em cada linha de aposentado.
+- O CPF do Portal da Transparência vem mascarado (`***.123.456-**`),
+  por isso ele não é chave primária: pessoas diferentes podem ter o
+  mesmo CPF mascarado. A identidade é o `id` serial, e a deduplicação
+  usa `(cpf, nome)`.
+
+A view `servidores_busca` foi mantida compatível com a API: devolve
+`nome, cpf, cargo, uf, orgao, remuneracao, fonte` (fonte `cargos` para
+ativos e `aposentados` para aposentados, como antes), com a coluna
+adicional `mes_referencia` para o filtro de mês. Aposentados continuam
+com `uf` NULL na view. Índices GIN com `pg_trgm` em nome, cargo e órgão,
+e índices B-tree em vínculos e remunerações.
+
+## Correção do converter_real
+
+`db/preparar_dados.py` tinha um bug em `converter_real()`: ele removia
+o ponto duas vezes, então `"8.500,00"` virava `850000` em vez de
+`8500.0`. A função agora remove o ponto (separador de milhar) uma única
+vez, troca a vírgula por ponto (separador decimal) e só então converte
+para número. Os valores passam a ser `NUMERIC(12,2)` no banco, e não
+mais inteiros sem casas decimais.
+
+## Dados: fontes e meses cobertos
+
+Fonte: Portal Brasileiro de Dados Abertos (dados.gov.br), conjuntos
+Gestão de Pessoas do Executivo Federal — Aposentados e
+Carreiras/Cargos, arquivos mensais do Portal da Transparência.
+Detalhes e nomes esperados dos arquivos em `db/fontes.md`.
+
+- Ativos: só agosto/2026 (`CARREIRA_082026.txt`, 1.092.160 linhas).
+- Aposentados: janeiro a novembro/2026, um arquivo mensal
+  `APOSENTADOS_MM2026*.csv` por mês. Dezembro/2026 ainda não estava
+  publicado em 07/12/2026. Hoje o repositório só tem maio/2026
+  (398.930 linhas); os demais meses precisam ser baixados para
+  `db/raw_data/` antes de rodar o preparo.
+
+Atenção ao volume: onze meses de aposentados somam cerca de 4,4
+milhões de linhas de remuneração. Validar contra o limite de
+armazenamento do plano Free do Neon antes de importar tudo.
+
+## Execução
 
 ### 1. Configurar as variáveis de ambiente
 
-Na raiz do projeto, crie o arquivo `.env` com as configurações de conexão com o PostgreSQL.
+Na raiz do projeto, copie `.env.example` para `.env` e preencha. Para
+o Neon, basta `DATABASE_URL`; para o Docker local, as variáveis `DB_*`:
 
 ```dotenv
+DATABASE_URL=postgresql://usuario:senha@host/neondb?sslmode=require
 DB_HOST=localhost
 DB_PORT=5433
 DB_NAME=nome_do_banco
@@ -55,19 +132,21 @@ DB_PASSWORD=senha
 
 ### 2. Instalar as dependências
 
-O backend no Docker já instala as dependências do `requirements.txt` durante o build da imagem.
-
-A instalação local só é necessária para os scripts executados fora do Docker: preparação e importação dos dados, testes automatizados e execução local do backend. Nesse caso, na raiz do projeto, crie e ative um ambiente virtual e instale as dependências:
-
-```
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+O backend no Docker já instala as dependências do `requirements.txt`
+durante o build da imagem. A instalação local só é necessária para os
+scripts executados fora do Docker: preparação e importação dos dados,
+testes automatizados e execução local do backend.
+
 ### 3. Preparar os dados limpos
 
-Antes de iniciar os serviços no Docker, gere os arquivos CSV limpos em `db/clean_data/` a partir dos dados brutos em `db/raw_data/`:
+Antes de iniciar os serviços, gere os arquivos CSV limpos em
+`db/clean_data/` a partir dos dados brutos em `db/raw_data/`:
 
 ```bash
 cd db
@@ -75,19 +154,43 @@ python preparar_dados.py
 cd ..
 ```
 
-Esse passo gera `db/clean_data/cargos_limpos.csv` e `db/clean_data/aposentados_limpos.csv` (usando `pandas`, instalado via `pip install pandas` caso ainda não esteja no ambiente).
+Esse passo gera `db/clean_data/cargos_limpos.csv` e
+`db/clean_data/aposentados_limpos.csv` (usando `pandas`, instalado via
+`pip install pandas` caso ainda não esteja no ambiente). O script
+espera os arquivos mensais de aposentados de jan a nov/2026 em
+`db/raw_data/` e falha com mensagem clara se algum mês estiver faltando.
 
-### 4. Iniciar os serviços (e popular o banco automaticamente)
+### 4. Criar as tabelas no Neon
 
-O projeto utiliza PostgreSQL como banco de dados relacional. Sua configuração de execução está definida no Docker Compose, junto com o serviço de importação (`db-seed`), o backend e o frontend.
+Aplique `db/init.sql` no banco do Neon (pela aba SQL Editor do
+console ou com `psql` usando a `DATABASE_URL`). O script cria o
+esquema normalizado; num banco novo não há nada a migrar.
 
-Com o Docker Desktop em funcionamento e o arquivo `.env` configurado, execute na **raiz do projeto**:
+### 5. Importar os dados
+
+```bash
+cd db
+python importar_dados.py
+cd ..
+```
+
+O script usa `DATABASE_URL` quando definida (com `sslmode=require`)
+e cai para as variáveis `DB_*` quando não há `DATABASE_URL`. A
+importação é idempotente: pessoas, órgãos, cargos e vínculos já
+existentes são reaproveitados, e remunerações repetidas são ignoradas.
+
+### 6. Iniciar os serviços locais (Docker)
 
 ```bash
 docker compose up -d --build
 ```
 
-Esse comando constrói as imagens, inicia o PostgreSQL (aplicando `db/init.sql`), executa o contêiner `servidores-db-seed` para importar automaticamente os CSVs de `db/clean_data/` (caso as tabelas ainda estejam vazias) e, em seguida, inicia o backend e o frontend.
+O projeto utiliza PostgreSQL como banco de dados relacional. Com o
+Docker Desktop em funcionamento e o arquivo `.env` configurado, esse
+comando constrói as imagens, inicia o PostgreSQL (aplicando
+`db/init.sql`), executa o contêiner `servidores-db-seed` para importar
+automaticamente os CSVs de `db/clean_data/` (caso as tabelas ainda
+estejam vazias) e, em seguida, inicia o backend e o frontend.
 
 Verifique se os contêineres estão em execução:
 
@@ -95,16 +198,34 @@ Verifique se os contêineres estão em execução:
 docker compose ps
 ```
 
-O primeiro build do frontend pode levar alguns minutos, pois o Flutter é baixado dentro do contêiner.
+O primeiro build do frontend pode levar alguns minutos, pois o Flutter
+é baixado dentro do contêiner.
 
-*(Caso precise rodar a importação manualmente fora do Docker, execute `cd db && python importar_dados.py`, que acessa o banco pela porta `5433` usando as variáveis do `.env`.)*
-
-### 5. Acessar a aplicação
+### 7. Acessar a aplicação
 
 | Serviço  | Endereço                |
 | -------- | ----------------------- |
 | Frontend | `http://localhost:8080` |
 | API      | `http://localhost:3000` |
+
+## Deploy no Render + Neon
+
+`render.yaml` define dois serviços no plano free:
+
+- Backend (web, Docker, `backend/Dockerfile`): o Gunicorn usa a porta
+  injetada pelo Render (`$PORT`, com padrão 3000). A variável
+  `DATABASE_URL` deve ser configurada no painel do Render, copiada do
+  Neon, e nunca vai para o repositório.
+- Frontend (static, Flutter Web): o build instala o Flutter, roda
+  `flutter build web` com `API_BASE_URL` apontando para a URL pública
+  do backend no Render, e publica `frontend/build/web`.
+
+Depois do primeiro deploy do backend, confira a URL pública atribuída
+pelo Render e ajuste `API_BASE_URL` no `render.yaml` se ela for
+diferente de `https://aplicacao-servidor-consulta-backend.onrender.com`.
+
+O health check do Render usa `GET /health` (a rota existe com e sem
+barra final).
 
 ## Endpoints da API
 
@@ -142,17 +263,18 @@ GET /api/servidores?page=x&<filtros>
 
 Retorna servidores ativos e aposentados, com paginação. Todos os parâmetros podem ser combinados.
 
-É recomendado sempre enviar a página e pelo menos um filtro de busca (`nome`, `cargo`, `uf`, `orgao` ou `similar`). Todos os filtros realizam busca por similaridade (`ILIKE`, insensível a maiúsculas/minúsculas e por trecho): caso o valor não contenha `%`, o backend envolve automaticamente em `%valor%`.
+É recomendado sempre enviar a página e pelo menos um filtro de busca (`nome`, `cargo`, `uf`, `orgao` ou `similar`). Todos os filtros realizam busca por similaridade (`ILIKE`, insensível a maiúsculas/minúsculas e por trecho): caso o valor não contenha `%`, o backend envolve automaticamente em `%valor%`. O total é calculado com `COUNT(*)`, sem carregar todos os registros em memória.
 
 | Parâmetro | Descrição                                                  | Exemplo                     |
 | --------- | ---------------------------------------------------------- | --------------------------- |
 | `nome`    | Trecho ou padrão do nome (`ILIKE`)                         | `nome=silva`                |
-| `cargo`   | Trecho ou padrão do cargo (`ILIKE`)                        | `cargo=professor`           |
-| `uf`      | Sigla ou trecho do estado (`ILIKE`)                        | `uf=sp`                     |
-| `orgao`   | Trecho ou padrão do órgão (`ILIKE`)                        | `orgao=saude`               |
-| `similar` | Padrão de nome (`ILIKE`), aceita `%` como curinga          | `similar=%25silva%25`       |
-| `limit`   | Registros por página (padrão e máximo: 100)                | `limit=20`                  |
-| `page`    | Número da página (padrão: 1)                               | `page=2`                    |
+| `cargo`   | Trecho ou padrão do cargo (`ILIKE`)                         | `cargo=professor`           |
+| `uf`      | Sigla ou trecho do estado (`ILIKE`)                         | `uf=sp`                     |
+| `orgao`   | Trecho ou padrão do órgão (`ILIKE`)                         | `orgao=saude`               |
+| `similar` | Padrão de nome (`ILIKE`), aceita `%` como curinga           | `similar=%25silva%25`       |
+| `mes`     | Mês de referência (`aaaa-mm`, `aaaa-mm-dd` ou `mm/aaaa`)    | `mes=2026-08`               |
+| `limit`   | Registros por página (padrão e máximo: 100)                 | `limit=20`                  |
+| `page`    | Número da página (padrão: 1)                                | `page=2`                    |
 
 Na URL, o `%` do parâmetro `similar` deve ser enviado como `%25`.
 
@@ -164,6 +286,7 @@ Exemplos:
 http://localhost:3000/api/servidores?page=5&uf=SP&limit=80
 http://localhost:3000/api/servidores?page=2&similar=%25silva%25
 http://localhost:3000/api/servidores?page=7&cargo=PROFESSOR&uf=RS
+http://localhost:3000/api/servidores?mes=2026-05&limit=5
 ```
 
 Resposta de sucesso retorna status `HTTP 200 OK`:
@@ -264,7 +387,7 @@ http://localhost:3000/api/servidores?uf=RS&limit=5
 
 O arquivo `backend/Dockerfile` configura o Gunicorn com:
 
-- Endereço: `0.0.0.0:3000`
+- Endereço: `0.0.0.0:$PORT` (3000 quando `$PORT` não está definida, como no Docker local)
 - Workers: `2`
 - Threads por worker: `4`
 - Timeout por worker: `60 segundos`
@@ -274,7 +397,7 @@ O Gunicorn é iniciado automaticamente quando o contêiner do backend é executa
 
 ### Consultar logs
 
-```
+```bash
 docker compose logs backend
 docker compose logs db-server
 docker compose logs db-seed
@@ -285,7 +408,7 @@ docker compose logs frontend
 
 Na raiz do projeto, execute:
 
-```
+```bash
 docker compose down
 ```
 
@@ -299,11 +422,11 @@ O `init.sql` só é executado quando o banco é criado pela primeira vez. Altera
 
 ### Backend
 
-O backend é desenvolvido em Python utilizando Flask para disponibilizar os endpoints da API. A conexão com o PostgreSQL é centralizada no módulo `db.py`.
+O backend é desenvolvido em Python utilizando Flask para disponibilizar os endpoints da API. A conexão com o PostgreSQL é centralizada no módulo `db.py`, que usa `DATABASE_URL` quando definida e cai para as variáveis `DB_*` quando não há `DATABASE_URL`.
 
 Com o banco em execução, entre na pasta `backend/` e inicie o servidor Flask:
 
-```
+```bash
 cd backend
 python server.py
 ```
@@ -358,19 +481,19 @@ Antes de executar os testes de integração, é necessário que o PostgreSQL est
 
 Na raiz do projeto, instale as dependências:
 
-```
+```bash
 pip install -r requirements.txt
 ```
 
 Entre na pasta do backend:
 
-```
+```bash
 cd backend
 ```
 
 Execute todos os testes automatizados:
 
-```
+```bash
 python -m pytest tests/ -v -p no:cacheprovider
 ```
 
@@ -389,16 +512,6 @@ Os testes avaliaram três níveis de concorrência:
 | 20          | 10          | 20       | 0      | 1,27 s      |
 
 Todas as 35 requisições foram atendidas com sucesso nas condições testadas.
-
-Para executar o script, mantenha o backend em funcionamento na porta `3000` e, dentro da pasta `backend`, execute:
-
-```
-python tests/integration/teste_carga_real.py
-```
-
-Por padrão, o script executa a última configuração habilitada, com 20 requisições e até 10 simultâneas.
-
-Os testes de carga demonstram o comportamento da aplicação nos cenários avaliados, mas não determinam sua capacidade máxima.
 
 Após os testes, uma nova requisição à API retornou HTTP 200, confirmando que o backend continuou respondendo normalmente.
 
