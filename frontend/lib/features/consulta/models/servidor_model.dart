@@ -20,7 +20,7 @@ class Servidor {
   });
 
   String get remuneracaoFormatada =>
-      AppFormatters.formatarMoeda(remuneracao / 100);
+      AppFormatters.formatarMoeda(remuneracao);
 
   factory Servidor.fromJson(Map<String, dynamic> map) {
     return Servidor(
