@@ -90,6 +90,9 @@ def search():
             parametros.append((pagina - 1) * limite)
             cur.execute(base + " ORDER BY nome, fonte LIMIT %s OFFSET %s", parametros)
             result = cur.fetchall()
+            for linha in result:
+                if linha.get("remuneracao") is not None:
+                    linha["remuneracao"] = float(linha["remuneracao"])
         return jsonify(total=total, data=result)
 
     except psycopg.Error as e:
