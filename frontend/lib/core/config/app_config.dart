@@ -11,6 +11,6 @@ class AppConfig {
   /// Timeout global para requisições HTTP (em segundos)
   static const int timeoutSegundos = int.fromEnvironment(
     'API_TIMEOUT_SEGUNDOS',
-    defaultValue: 10,
+    defaultValue: 30,
   );
 }
